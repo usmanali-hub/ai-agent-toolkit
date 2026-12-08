@@ -10,3 +10,4 @@ test:
 
 demo:
 	$(PY) scripts/agent_loop_demo.py
+	$(PY) scripts/json_tools_demo.py

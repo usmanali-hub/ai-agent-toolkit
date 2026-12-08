@@ -1,4 +1,5 @@
-from agent_toolkit.calculator import calculate
+from agent_toolkit.calculator import calculate, make_calculator_tool
+from agent_toolkit.jsontools import JsonToolRegistry, call_tool
 
 
 def test_calculate_basic_arithmetic():
@@ -37,3 +38,19 @@ def test_calculate_cannot_be_used_to_run_arbitrary_code():
     for malicious in ["__import__('os').system('echo pwned')", "open('/etc/passwd').read()", "[].__class__"]:
         result = calculate(malicious)
         assert result.startswith("Error:")
+
+
+def test_calculator_json_tool_integrates_with_call_tool():
+    registry = JsonToolRegistry([make_calculator_tool()])
+    assert call_tool(registry, "calculator", '{"expression": "6 * 7"}') == "42"
+
+
+def test_calculator_json_tool_rejects_missing_expression_argument():
+    import pytest
+
+    from agent_toolkit.jsontools import ToolCallError
+
+    registry = JsonToolRegistry([make_calculator_tool()])
+    with pytest.raises(ToolCallError, match="missing required argument"):
+        call_tool(registry, "calculator", "{}")
+

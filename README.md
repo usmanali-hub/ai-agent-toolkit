@@ -156,8 +156,93 @@ CI (`.github/workflows/ci.yml`) runs all four on every push, plus the demo
 script itself as a smoke test that the whole loop still produces the right
 answer end to end.
 
+## The fuller tool interface: JSON-schema-validated tool calling
+
+`tools.py`'s `Tool`/`ToolRegistry` (above) passes `Action Input` through as
+one opaque string - fine for a single-argument calculator, but it doesn't
+scale to tools that take several named arguments, or let a model's
+malformed call be caught before the tool body ever runs. `jsontools.py`
+builds the richer interface that module's docstring deferred:
+
+- **`schema.py`** is a small, dependency-free JSON Schema validator -
+  `type`, `properties`, `required`, `enum`, and `additionalProperties:
+  false` on an object schema, which is all a flat tool-arguments schema
+  ever needs. It's hand-rolled rather than pulling in the `jsonschema`
+  package, in keeping with this repo's "no framework, read it end to end"
+  approach, and doubles as documentation of exactly which subset of the
+  spec is supported.
+- **`JsonTool`** pairs a name and description (as before) with a
+  `parameters` JSON Schema - the same shape Anthropic's and OpenAI's
+  tool-calling APIs use - and a `run: Callable[[dict], str]`.
+- **`call_tool(registry, name, raw_arguments)`** parses `raw_arguments` as
+  JSON, validates it against the named tool's schema, and only then calls
+  `run`. An unknown tool name, invalid JSON, a non-object JSON value, or a
+  schema violation all raise `ToolCallError` with a message meant to be fed
+  straight back to the model as an `Observation` - by the time a tool's
+  `run` is actually called, its arguments are guaranteed to match its
+  schema, so the tool body itself never needs to re-check.
+- **`agent.py`'s `Agent`** now accepts either a `ToolRegistry` (Action Input
+  as free text, the original behaviour) or a `JsonToolRegistry` (Action
+  Input as a JSON object, validated via `call_tool`), detected by type in
+  `_act`. Both failure paths - a bad tool name, invalid JSON, a schema
+  violation, a tool's own exception - become a plain-text `Observation`
+  rather than crashing the loop, extending the same recovery philosophy
+  `_act` already used for the simpler interface.
+
+### Today's three tools
+
+- **`calculator.py`'s `make_calculator_tool()`** wraps the same safe
+  AST-based `calculate` from before behind a `{"expression": "..."}`
+  schema.
+- **`web_search.py`'s `make_web_search_tool()`** - **with an honest
+  caveat**: this sandbox has no outbound access to a real search API, so
+  it searches a small fixed in-memory corpus by lexical word-overlap, not
+  the live web. The corpus is a stand-in (like the scripted `llm_call`
+  everywhere else in this repo); the tool *interface* - a `{"query":
+  "..."}` schema in, ranked text results out - is what a real search API
+  would sit behind with no change to the agent loop.
+- **`file_tools.py`'s `make_file_tools(root)`** builds `read_file`,
+  `write_file`, and `list_dir`, each sandboxed to a `root` directory chosen
+  at construction time. Every path argument is resolved with
+  `Path.resolve()` (following symlinks) and checked to still be inside the
+  resolved root before any filesystem operation runs; a path that would
+  escape via `..`, an absolute path, or a symlink raises
+  `PathEscapesRootError` instead of touching the filesystem - the same
+  "make the attack structurally impossible, not filtered" approach as the
+  calculator's AST-walking. `tests/test_file_tools.py` proves the
+  traversal rejection directly.
+
+`scripts/json_tools_demo.py` runs all three tools through the real `Agent`
+loop end to end with a scripted model: look up what ReAct is via
+`web_search`, save a note about it via `write_file`, then confirm it via
+`read_file`.
+
+```
+$ python scripts/json_tools_demo.py
+Step 1:
+  Thought:      I should look this up.
+  Action:       web_search
+  Action Input: {"query": "ReAct reasoning acting"}
+  Observation:  1. ReAct: Synergizing Reasoning and Acting in Language Models - ...
+
+Step 2:
+  Thought:      Now I'll save a short note about it.
+  Action:       write_file
+  Action Input: {"path": "notes.txt", "content": "ReAct interleaves reasoning and acting in an LLM agent loop."}
+  Observation:  Wrote 60 characters to 'notes.txt'.
+
+Step 3:
+  Thought:      Let me confirm it was written correctly.
+  Action:       read_file
+  Action Input: {"path": "notes.txt"}
+  Observation:  ReAct interleaves reasoning and acting in an LLM agent loop.
+
+stopped_reason: finished
+answer: Saved a note on ReAct and verified it by reading it back.
+```
+
 ## What's next
 
-Tomorrow's piece in this toolkit is the fuller tool interface this one
-deliberately leaves out: structured, JSON-schema-validated tool arguments,
-and a calculator/web-search/file-tools set built on it.
+The tool interface built today is deliberately still synchronous,
+single-call-per-step, and has no retry or timeout handling around a tool's
+`run` - a production agent would want all three.

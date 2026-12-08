@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from .jsontools import JsonToolRegistry, ToolCallError, call_tool
 from .react import (
     ReActParseError,
     ReActStep,
@@ -48,7 +49,12 @@ class Agent:
     completion (or chat) call fits the same signature without any change to this class.
     """
 
-    def __init__(self, llm_call: Callable[[str], str], tools: ToolRegistry, max_steps: int = DEFAULT_MAX_STEPS) -> None:
+    def __init__(
+        self,
+        llm_call: Callable[[str], str],
+        tools: ToolRegistry | JsonToolRegistry,
+        max_steps: int = DEFAULT_MAX_STEPS,
+    ) -> None:
         self.llm_call = llm_call
         self.tools = tools
         self.max_steps = max_steps
@@ -71,10 +77,20 @@ class Agent:
         return AgentResult("", steps, "max_steps")
 
     def _act(self, step: ReActStep) -> str:
-        """Run the named tool, turning both "no such tool" and the tool's own exception into a
-        plain-text Observation rather than letting either crash the loop - a wrong or malformed
-        action from the model is an expected failure mode here, not a bug in the agent itself, and
-        feeding it back as an Observation gives the model a chance to recover on the next step."""
+        """Run the named tool, turning "no such tool", invalid-JSON/invalid-arguments, and the
+        tool's own exception all into a plain-text Observation rather than letting any of them
+        crash the loop - a wrong or malformed action from the model is an expected failure mode
+        here, not a bug in the agent itself, and feeding it back as an Observation gives the model
+        a chance to recover on the next step.
+
+        With a `JsonToolRegistry`, `action_input` is expected to be a JSON object matching the
+        tool's schema (see `jsontools.call_tool`); with the plain `ToolRegistry`, it's passed
+        straight through as free text, matching this class's original behaviour."""
+        if isinstance(self.tools, JsonToolRegistry):
+            try:
+                return call_tool(self.tools, step.action, step.action_input)
+            except ToolCallError as exc:
+                return f"Error: {exc}"
         if step.action not in self.tools:
             return f"Error: no such tool '{step.action}'. Available tools: {', '.join(self.tools.names())}"
         try:

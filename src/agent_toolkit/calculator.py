@@ -1,7 +1,8 @@
-"""A single, minimal calculator tool, used to exercise the agent loop end to end in the tests and
-demo. Deliberately not a general tool library - a real tool interface (structured, JSON-schema
-validated arguments, a calculator plus web search plus file tools) is separate, later work; this is
-just enough of a real tool for `Agent.run` to have something to call.
+"""A safe arithmetic evaluator, exposed two ways: `calculate` (a plain string-in/string-out
+function, used by `tools.py`'s minimal `Tool` interface to exercise the original agent loop
+end to end) and `make_calculator_tool` (the same evaluator wrapped as a `JsonTool` with a
+JSON-schema-validated `{"expression": "..."}` argument, for the fuller tool interface in
+`jsontools.py`).
 
 Evaluates arithmetic with Python's `ast` module rather than `eval()`: `eval()` runs arbitrary Python
 (attribute access, function calls, imports via `__import__`), which would hand a prompt-injected
@@ -14,6 +15,16 @@ from __future__ import annotations
 
 import ast
 import operator
+from typing import Any
+
+from agent_toolkit.jsontools import JsonTool
+
+CALCULATOR_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"expression": {"type": "string"}},
+    "required": ["expression"],
+    "additionalProperties": False,
+}
 
 _OPS: dict[type, object] = {
     ast.Add: operator.add,
@@ -54,3 +65,12 @@ def calculate(expression: str) -> str:
     if result.is_integer():
         return str(int(result))
     return str(result)
+
+
+def make_calculator_tool() -> JsonTool:
+    return JsonTool(
+        name="calculator",
+        description="Evaluate an arithmetic expression (+, -, *, /, **, parentheses, unary -/+).",
+        parameters=CALCULATOR_SCHEMA,
+        run=lambda args: calculate(args["expression"]),
+    )
