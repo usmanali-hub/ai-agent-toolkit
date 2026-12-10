@@ -165,12 +165,17 @@ malformed call be caught before the tool body ever runs. `jsontools.py`
 builds the richer interface that module's docstring deferred:
 
 - **`schema.py`** is a small, dependency-free JSON Schema validator -
-  `type`, `properties`, `required`, `enum`, and `additionalProperties:
-  false` on an object schema, which is all a flat tool-arguments schema
-  ever needs. It's hand-rolled rather than pulling in the `jsonschema`
-  package, in keeping with this repo's "no framework, read it end to end"
-  approach, and doubles as documentation of exactly which subset of the
-  spec is supported.
+  `type`, `properties`, `required`, `enum`, `additionalProperties: false`,
+  `minLength`/`maxLength` and `pattern` (string), `minimum`/`maximum`
+  (number/integer), and `items` (array, validating every element against a
+  nested schema) on an object schema - which is what a flat tool-arguments
+  schema in practice needs. It's hand-rolled rather than pulling in the
+  `jsonschema` package, in keeping with this repo's "no framework, read it
+  end to end" approach, and doubles as documentation of exactly which
+  subset of the spec is supported. A value whose top-level type doesn't
+  match its schema skips the length/range/pattern checks for that value
+  (there's no sound way to check `minLength` against a non-string) rather
+  than raising from inside the validator itself.
 - **`JsonTool`** pairs a name and description (as before) with a
   `parameters` JSON Schema - the same shape Anthropic's and OpenAI's
   tool-calling APIs use - and a `run: Callable[[dict], str]`.
@@ -198,9 +203,15 @@ builds the richer interface that module's docstring deferred:
   caveat**: this sandbox has no outbound access to a real search API, so
   it searches a small fixed in-memory corpus by lexical word-overlap, not
   the live web. The corpus is a stand-in (like the scripted `llm_call`
-  everywhere else in this repo); the tool *interface* - a `{"query":
-  "..."}` schema in, ranked text results out - is what a real search API
-  would sit behind with no change to the agent loop.
+  everywhere else in this repo); the tool *interface* - a `{"query": "...",
+  "max_results": ...}` schema in, ranked text results out - is what a real
+  search API would sit behind with no change to the agent loop. `query` is
+  bounded with `minLength`/`maxLength` and `max_results` with
+  `minimum`/`maximum` (1-10), exercising `schema.py`'s range checks.
+  `SearchCache` is a small `OrderedDict`-based LRU cache over
+  `(query, max_results)` - the same pattern as the sibling
+  rag-knowledge-assistant project's `CachedAnswerer` - so a repeated
+  search doesn't re-score the (fixed, deterministic) corpus.
 - **`file_tools.py`'s `make_file_tools(root)`** builds `read_file`,
   `write_file`, and `list_dir`, each sandboxed to a `root` directory chosen
   at construction time. Every path argument is resolved with
