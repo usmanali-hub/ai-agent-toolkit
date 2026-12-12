@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .jsontools import JsonToolRegistry, ToolCallError, call_tool
+from .memory import AgentMemory
 from .react import (
     ReActParseError,
     ReActStep,
@@ -54,22 +55,37 @@ class Agent:
         llm_call: Callable[[str], str],
         tools: ToolRegistry | JsonToolRegistry,
         max_steps: int = DEFAULT_MAX_STEPS,
+        memory: AgentMemory | None = None,
     ) -> None:
         self.llm_call = llm_call
         self.tools = tools
         self.max_steps = max_steps
+        self.memory = memory
 
     def run(self, task: str) -> AgentResult:
+        """Run the loop for one task. If this `Agent` was built with `memory`, the prior
+        conversation's context (see `AgentMemory.context`) is prepended to `task` before the first
+        prompt is built, and this exchange is recorded into memory before returning - so a second
+        `run()` call can refer back to what was asked and answered in an earlier one, without the
+        scratchpad (which still resets every call) needing to carry it."""
+        full_task = task
+        if self.memory is not None:
+            context = self.memory.context()
+            if context:
+                full_task = f"{context}\n\nCurrent task: {task}"
+
         scratchpad = ""
         steps: list[Step] = []
         for _ in range(self.max_steps):
-            prompt = build_react_prompt(task, self.tools.describe(), scratchpad)
+            prompt = build_react_prompt(full_task, self.tools.describe(), scratchpad)
             reply = self.llm_call(prompt)
             try:
                 parsed = parse_react_step(reply)
             except ReActParseError:
                 return AgentResult("", steps, "parse_error")
             if parsed.is_finish:
+                if self.memory is not None:
+                    self.memory.record(task, parsed.action_input)
                 return AgentResult(parsed.action_input, steps, "finished")
             observation = self._act(parsed)
             steps.append(Step(parsed.thought, parsed.action, parsed.action_input, observation))

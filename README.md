@@ -252,8 +252,61 @@ stopped_reason: finished
 answer: Saved a note on ReAct and verified it by reading it back.
 ```
 
+## Memory: short-term and summary
+
+Every `Agent.run(task)` call starts from a blank scratchpad - fine within
+one task, but it means a second call has no idea what a first call was
+asked or answered. `memory.py`'s `AgentMemory` fixes that across separate
+`run()` calls (a multi-turn conversation with the agent), with two tiers:
+
+- **Short-term**: the `max_recent` most recent `(task, answer)` exchanges
+  are recalled *verbatim* - exact wording matters most for what was just
+  discussed.
+- **Summary**: once an exchange ages out of that window, it isn't dropped -
+  it's folded into a running summary instead (one line per exchange: the
+  task plus the first sentence of its answer). **Honestly labeled**: this
+  is a plain extractive heuristic, not a real LLM-generated summary - there's
+  no reachable model in this sandbox to call for that, consistent with
+  every other lexical stand-in in this repo (`web_search`'s corpus search,
+  the scripted `llm_call`s). Swapping `_summarize` for a real summarization
+  call is the only change a production version would need.
+
+Pass an `AgentMemory` to `Agent(..., memory=memory)` and it's used
+automatically: `run()` prepends `memory.context()` (summary, then recent
+exchanges) to the task before building the first prompt, and records the
+exchange once the run finishes - but only on `"finished"`, not on
+`"max_steps"` or `"parse_error"`, since there's no real answer to remember
+from a run that didn't produce one.
+
+`scripts/memory_demo.py` proves this isn't cosmetic: a 3-turn scripted
+conversation ("What is the capital of France?" / "what language do they
+speak there?" / "summarize what we've discussed so far") where turns 2 and
+3 are *only* answerable because `Agent` actually prepended the right prior
+context - with `max_recent=1`, turn 1 has aged into the summary by turn 3,
+and the demo asserts it's still visible there.
+
+## Calculator safety limits
+
+A model can hand the calculator tool an expression that's syntactically
+valid arithmetic and still a denial-of-service against the process running
+it: `9 ** 9 ** 9` is a handful of characters and a number with roughly 370
+million digits, which can take a very long time (and a lot of memory) for
+Python's arbitrary-precision integers to even compute, let alone format as
+a string. `calculator.py` now enforces three limits, each checked *before*
+the expensive part runs rather than after:
+
+- `MAX_EXPRESSION_LENGTH` (200 chars) rejects an absurdly long expression
+  outright, both in `calculate()` and via the JSON tool's schema
+  (`maxLength`).
+- `MAX_AST_DEPTH` (50) rejects a pathologically deeply nested expression
+  (`((((...))))`) before recursing into it.
+- `MAX_EXPONENT_MAGNITUDE` (1,000) is checked on an `ast.Pow` node's
+  exponent *before* `**` is evaluated, so `9 ** 9 ** 9` is rejected for its
+  outer exponent being far too large, rather than computed and then
+  rejected for taking too long.
+
 ## What's next
 
-The tool interface built today is deliberately still synchronous,
+The tool interface built so far is deliberately still synchronous,
 single-call-per-step, and has no retry or timeout handling around a tool's
 `run` - a production agent would want all three.

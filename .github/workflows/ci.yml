@@ -23,3 +23,5 @@ jobs:
         run: python scripts/agent_loop_demo.py
       - name: JSON tool-calling demo
         run: python scripts/json_tools_demo.py
+      - name: Memory demo
+        run: python scripts/memory_demo.py
