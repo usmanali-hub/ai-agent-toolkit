@@ -25,3 +25,5 @@ jobs:
         run: python scripts/json_tools_demo.py
       - name: Memory demo
         run: python scripts/memory_demo.py
+      - name: RAG agent demo
+        run: python scripts/rag_agent_demo.py

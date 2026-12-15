@@ -305,6 +305,29 @@ the expensive part runs rather than after:
   outer exponent being far too large, rather than computed and then
   rejected for taking too long.
 
+## A RAG capability, exposed as a tool
+
+`rag_tool.py` wraps a small retrieve-then-answer pipeline as a `rag_query` `JsonTool`, so the agent
+can ground an answer in a document store mid-ReAct-loop like any other tool call. It's a
+from-scratch, small-scale implementation built for this repo - a `DocStore` of a handful of short
+documents, lexical-overlap retrieval (the same scoring approach as `web_search.py`), extractive
+sentence-level answering, and a refusal gate (`DEFAULT_MIN_SCORE = 0.2`) that returns an honest "I
+don't know" rather than a confident wrong answer when nothing retrieved is a close enough match -
+**not** an import of the separate `rag-knowledge-assistant` project. The two repos are kept
+independently installable; `rag-knowledge-assistant` is where the full versions of these same ideas
+(hybrid search, rerankers, MMR diversity, a measured refusal threshold) actually live. The point
+here is the *agent integration* - wrapping retrieve-then-answer as one tool call - not re-deriving
+that project's depth.
+
+`memory.py`'s `make_memory_summarizer_tool(memory)` exposes `AgentMemory`'s running summary as a
+tool too (`summarize_memory`, no arguments) - for when a task explicitly asks the agent to report on
+the earlier conversation, rather than only ever having that context silently prepended to its task.
+
+`scripts/rag_agent_demo.py` runs both together with `AgentMemory` across three turns: two grounded
+`rag_query` lookups about this toolkit itself, then a third turn that calls `summarize_memory` to
+report back on what was discussed - proving the tool, not just the prompt context, can see the live
+memory state.
+
 ## What's next
 
 The tool interface built so far is deliberately still synchronous,

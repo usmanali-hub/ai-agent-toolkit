@@ -12,3 +12,4 @@ demo:
 	$(PY) scripts/agent_loop_demo.py
 	$(PY) scripts/json_tools_demo.py
 	$(PY) scripts/memory_demo.py
+	$(PY) scripts/rag_agent_demo.py

@@ -25,8 +25,13 @@ from __future__ import annotations
 import re
 from collections import deque
 from dataclasses import dataclass, field
+from typing import Any
+
+from agent_toolkit.jsontools import JsonTool
 
 DEFAULT_MAX_RECENT = 3
+
+MEMORY_SUMMARY_SCHEMA: dict[str, Any] = {"type": "object", "properties": {}, "required": []}
 
 
 @dataclass(frozen=True)
@@ -87,3 +92,19 @@ class AgentMemory:
             recent_block = "\n".join(f"Q: {e.task}\nA: {e.answer}" for e in self._recent)
             parts.append("Recent conversation:\n" + recent_block)
         return "\n\n".join(parts)
+
+
+def make_memory_summarizer_tool(memory: AgentMemory) -> JsonTool:
+    """Expose `memory`'s running summary as a tool the agent can call *on itself*, mid-loop, rather
+    than only ever having context silently prepended to its task. Useful when a task explicitly
+    asks the agent to report on or reflect on the earlier conversation (e.g. "summarize what we've
+    discussed so far") - see `scripts/memory_demo.py` for a task like that answered without this
+    tool, from context alone; this tool is for when the agent needs to *fetch* the summary as a
+    step, not just have it silently available. Takes no arguments."""
+    return JsonTool(
+        name="summarize_memory",
+        description="Return a summary of the conversation so far (older exchanges only - see "
+        "memory.py). Takes no arguments.",
+        parameters=MEMORY_SUMMARY_SCHEMA,
+        run=lambda args: memory.summary() or "No summary yet - nothing has aged out of short-term memory.",
+    )
