@@ -328,6 +328,25 @@ the earlier conversation, rather than only ever having that context silently pre
 report back on what was discussed - proving the tool, not just the prompt context, can see the live
 memory state.
 
+## Plan-and-execute: a layer on top of the ReAct loop
+
+`planner.py` adds a plan-and-execute pattern, built *on top of* the existing `Agent` rather than as
+a separate implementation. `PlanningAgent` takes a planner call and an executor call: the planner
+call produces a numbered plan (`parse_plan` reads lines like `1. ...` or `1) ...` into a `Plan`,
+raising `PlanParseError` if it can't find any), and each step is then run as its own fresh
+`Agent.run()` call against the executor - so every sub-task still gets the full ReAct loop (reason,
+act, observe) rather than a single shot.
+
+Each step's sub-task string carries forward the previous step's answer as prior context, so later
+steps can build on earlier results. If any sub-task doesn't finish successfully, `PlanningAgent`
+stops immediately rather than pressing on with a broken chain - `PlanAndExecuteResult.succeeded` is
+`False` and there's no fabricated final answer.
+
+`scripts/plan_and_execute_demo.py` runs this for real against the calculator tool: a two-step plan
+("15% of 240", then "add the square of 3") executed step by step to a final answer of `45.0`, with a
+scripted LLM call standing in for a real provider (documented honestly, same as every other demo
+script here).
+
 ## What's next
 
 The tool interface built so far is deliberately still synchronous,
