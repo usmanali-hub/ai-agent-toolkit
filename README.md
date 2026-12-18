@@ -347,6 +347,31 @@ stops immediately rather than pressing on with a broken chain - `PlanAndExecuteR
 scripted LLM call standing in for a real provider (documented honestly, same as every other demo
 script here).
 
+## Error handling and tool retries
+
+`resilience.py` wraps a `JsonTool` with two independent guards, without touching `agent.py` or
+`jsontools.py` - the same "layer on top, don't reimplement" approach as `planner.py`:
+
+- **Retries**: `RetryPolicy` + `call_with_retries` retry a bounded number of times on a configurable
+  set of exception types, with exponential backoff (capped, and injectable so tests don't actually
+  sleep). A non-retryable exception is raised immediately rather than consuming attempts.
+- **Timeouts**: `call_with_timeout` runs the call in a worker thread and gives up after a time
+  budget, raising `ToolTimeoutError` rather than letting one slow or hung tool call stall the whole
+  agent loop indefinitely. (Python can't force-kill a thread, so this bounds how long the *caller*
+  waits, not the underlying work itself - documented honestly in the module, same as every other
+  limitation note in this project.)
+
+`make_resilient_tool(tool, ...)` composes both around an existing `JsonTool`'s `run` function and
+returns a new `JsonTool` with the same name, description, and parameters schema - a drop-in
+replacement in any `JsonToolRegistry`. Both failure modes become plain-text `"Error: ..."`
+Observations fed back to the model, matching `agent.py`'s existing philosophy that a tool failure
+is a recoverable event for the model to react to, not a crash.
+
+`scripts/resilience_demo.py` runs this inside a real `Agent` loop: a deliberately flaky tool that
+fails twice before succeeding (recovered via retries inside a single ReAct step), and a
+deliberately slow tool that exceeds its timeout budget (reported as an Observation, with the agent
+recovering on its next step by calling a different tool).
+
 ## What's next
 
 The tool interface built so far is deliberately still synchronous,

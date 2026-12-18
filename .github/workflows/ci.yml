@@ -29,3 +29,5 @@ jobs:
         run: python scripts/rag_agent_demo.py
       - name: Plan-and-execute demo
         run: python scripts/plan_and_execute_demo.py
+      - name: Resilience demo
+        run: python scripts/resilience_demo.py

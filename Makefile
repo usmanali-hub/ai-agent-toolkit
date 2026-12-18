@@ -14,3 +14,4 @@ demo:
 	$(PY) scripts/memory_demo.py
 	$(PY) scripts/rag_agent_demo.py
 	$(PY) scripts/plan_and_execute_demo.py
+	$(PY) scripts/resilience_demo.py
